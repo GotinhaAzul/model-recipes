@@ -1,29 +1,16 @@
 #!/usr/bin/env python3
-"""Benchmark a llama.cpp server inside a VRAM budget.
+"""Benchmark a llama.cpp server inside the VRAM budget of a recipe.
 
-    python3 bench/bench.py --config configs/example.json [--quick] [--full]
+    python3 bench/bench.py --config recipes/qwen4-35b-a3b/16gb-192k.json [--quick] [--full]
 
-The config JSON is a single variant:
-
-    {
-      "name": "qwen35-moe-6gb",
-      "server": "llama-server",
-      "model": "model.gguf",
-      "port": 18100,
-      "context": 131072,
-      "min_free_mib": 550,
-      "max_proc_mib": 5644,
-      "args": ["--gpu-layers", "99", "--n-cpu-moe", "40", "..."]
-    }
-
+The recipe is the same JSON that `scripts/run.py` serves. The harness reads `name`,
+`server`, `model`, `port`, `context`, `min_free_mib`, `max_proc_mib` and `args`.
 `args` must not repeat -m, --port or --ctx-size; the harness adds those.
 """
 import argparse
 import hashlib
 import json
-import os
 import pathlib
-import re
 import socket
 import statistics
 import subprocess
@@ -36,6 +23,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"
 LEDGER = ROOT / "ledger.jsonl"
 LIMIT_C = 75.0
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import recipe_lib  # noqa: E402
 
 
 def request(port, path, data=None, timeout=1800):
@@ -57,12 +47,7 @@ def load_config(path):
 
 
 def server_args(conf):
-    args = [
-        conf["server"], "-m", str((ROOT / conf["model"]) if not os.path.isabs(conf["model"]) else conf["model"]),
-        "--alias", conf["name"], "--host", "127.0.0.1", "--port", str(conf["port"]),
-        "--ctx-size", str(conf["context"]),
-    ]
-    return args + [str(a) for a in conf["args"]]
+    return recipe_lib.server_argv(conf)
 
 
 def gpu():
@@ -328,11 +313,26 @@ def run(conf, full=False, quick=False):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--config", required=True)
+    p.add_argument("--config", required=True, help="recipe JSON")
     p.add_argument("--full", action="store_true")
     p.add_argument("--quick", action="store_true")
+    p.add_argument("--model", help="override the model path")
+    p.add_argument("--server", help="override the llama-server binary")
+    p.add_argument("--port", type=int, help="override the recipe port")
+    p.add_argument("--max-proc", type=int, help="override max_proc_mib")
+    p.add_argument("--min-free", type=int, help="override min_free_mib")
     o = p.parse_args()
     conf = load_config(o.config)
+    if o.model:
+        conf["model"] = o.model
+    if o.server:
+        conf["server"] = o.server
+    if o.port:
+        conf["port"] = o.port
+    if o.max_proc is not None:
+        conf["max_proc_mib"] = o.max_proc
+    if o.min_free is not None:
+        conf["min_free_mib"] = o.min_free
     if socket.socket().connect_ex(("127.0.0.1", conf["port"])) == 0:
         raise SystemExit(f"port {conf['port']} busy")
     run(conf, full=o.full, quick=o.quick)

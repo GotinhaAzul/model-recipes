@@ -1,8 +1,10 @@
-# Results
+# Results — Qwen3.5-35B-A3B at 6 GB / 128K
+
+Detailed results for [`6gb-128k.json`](6gb-128k.json).
 
 Hardware: RTX 5060 Ti 16 GB (448 GB/s, PCIe 3.0 x8), Ryzen 5 5500 (6C/12T, Zen 3),
-2×16 GB DDR4-3200 dual-channel, NVMe. Model: 35B-A3B MoE, Q4_K_XL, 21,686 MiB, MTP head,
-41 blocks, 256 experts (top-8), 11 full-attention blocks.
+2×16 GB DDR4-3200 dual-channel, NVMe. Model: Qwen3.5-35B-A3B, UD-Q4_K_XL, 21,686 MiB,
+MTP head, 41 blocks, 256 experts (top-8), 11 full-attention blocks.
 
 All numbers below are medians unless noted. "Code" is six distinct coding prompts, "prose" three
 explanatory prompts, 256–512 tokens each, thinking off, server chat template.

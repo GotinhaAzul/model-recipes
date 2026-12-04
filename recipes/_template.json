@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "name": "model-quant-<vram>gb-<context>k",
+  "title": "Model at <context>K on a <vram> GB GPU",
+  "model": "models/<model-folder>/<model-file>.gguf",
+  "model_info": {
+    "family": "<model family>",
+    "quant": "<quantization>",
+    "size_gib": 0.0,
+    "native_context": 0,
+    "license": "<license>",
+    "source": "<model page or GGUF repository>",
+    "architecture": "<blocks, experts, attention pattern, MTP>"
+  },
+  "hardware": {
+    "gpu": "<GPU and VRAM>",
+    "vram_mib": 0,
+    "ram_gib": 0,
+    "cpu": "<CPU>",
+    "notes": "<PCIe width, RAM speed, anything that changes the numbers>"
+  },
+  "server": "llama-server",
+  "port": 18100,
+  "context": 0,
+  "system": "You are a helpful assistant.",
+  "temperature": 0.6,
+  "top_p": 0.95,
+  "top_k": 20,
+  "min_free_mib": 500,
+  "max_proc_mib": 0,
+  "args": [
+    "--gpu-layers", "99",
+    "--n-cpu-moe", "0",
+    "--cache-type-k", "q8_0",
+    "--cache-type-v", "q8_0",
+    "--threads", "4",
+    "--threads-batch", "6",
+    "--batch-size", "2048",
+    "--ubatch-size", "2048",
+    "--flash-attn", "on",
+    "--parallel", "1",
+    "--fit", "off",
+    "--jinja",
+    "--no-context-shift"
+  ],
+  "results": {
+    "tested_on": null,
+    "load_s": null,
+    "peak_proc_mib": null,
+    "min_free_mib": null,
+    "peak_rss_gib": null,
+    "peak_swap_mib": null,
+    "decode": {
+      "code_tok_s": null,
+      "prose_tok_s": null,
+      "sampled_tok_s": null,
+      "at_32k_tok_s": null,
+      "at_full_tok_s": null
+    },
+    "prefill": {
+      "2k_tok_s": null,
+      "8k_tok_s": null,
+      "32k_tok_s": null,
+      "full_tok_s": null
+    },
+    "quality": {
+      "needles": "not run",
+      "coding": "not run"
+    }
+  },
+  "notes": [
+    "Why this placement works, what you tried, and what you rejected."
+  ]
+}

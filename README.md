@@ -1,113 +1,164 @@
-# 35B-A3B MoE at 128K context in 6 GB of VRAM
+# Model Recipes
 
-A llama.cpp recipe and benchmark harness for running a large sparse MoE model inside a **6 GB**
-VRAM budget while keeping a **131,072-token context**, with no extra quantization of weights or KV.
+Measured llama.cpp configurations for running local models on hardware you actually
+have. A recipe is one JSON file: the model, the GPU/RAM target, the context size, the
+exact serving flags, the VRAM budget and the numbers that configuration produced.
 
-Measured on a single desktop (RTX 5060 Ti 16 GB, Ryzen 5 5500, 2×16 GB DDR4-3200):
+No wrapper framework. No model downloads. Copy the JSON, point it at your GGUF, run it.
 
-| Metric | Result |
-|---|---:|
-| Model | 35B-A3B MoE, Q4_K_XL, 21.2 GiB, MTP head |
-| Context | **131,072** |
-| Peak VRAM | **5,562 MiB** (582 MiB headroom under 6 GB) |
-| Decode, code (median of 6 prompts) | **43.8 tok/s** |
-| Decode, prose (3 prompts) | **39.6 tok/s** |
-| Decode, sampled (temp 0.6) | **44.6 tok/s** |
-| Decode at 32K depth | **35.3 tok/s** |
-| Decode at 131K depth | **29.6 tok/s** |
-| Prefill 2K / 8K / 32K | **676 / 717 / 707 tok/s** |
-| Prefill at 130,551 tokens | **616 tok/s** |
+## Recipes
 
-No weights are included. Bring your own GGUF.
+| Recipe | Model | Hardware | Context | Peak VRAM | Decode | Prefill |
+|---|---|---|---:|---:|---:|---:|
+| [qwen4-35b-a3b-16gb-192k](recipes/qwen4-35b-a3b/16gb-192k.json) | Qwen4-35B-A3B UD-IQ4_XS | RTX 5060 Ti 16 GB | 196,608 | 14,224 MiB | 59.2 tok/s | 1,197 tok/s |
+| [qwen3.5-35b-a3b-6gb-128k](recipes/qwen3.5-35b-a3b/6gb-128k.json) | Qwen3.5-35B-A3B UD-Q4_K_XL | 6 GB VRAM slice | 131,072 | 5,562 MiB | 43.8 tok/s | 707 tok/s |
 
-## The recipe
+Decode is the median coding-prompt result; prefill is 32K. Full results, variants and
+caveats are in each recipe's folder.
+
+## Quick start
 
 ```bash
-llama-server \
-  -m model.gguf \
-  --ctx-size 131072 \
-  --gpu-layers 99 \
-  --n-cpu-moe 40 \
-  -ot token_embd=CPU \
-  --spec-type draft-mtp --spec-draft-n-max 1 --spec-draft-n-ubatch 64 \
-  --cache-type-k q8_0 --cache-type-v q8_0 \
-  --threads 4 --threads-batch 6 \
-  --batch-size 2048 --ubatch-size 2048 \
-  --flash-attn on --parallel 1 --fit off \
-  --load-mode none --jinja --no-context-shift
+git clone https://github.com/GotinhaAzul/llama-moe-6gb
+cd llama-moe-6gb
+
+# 1. See what is available
+python3 scripts/list.py
+
+# 2. Put the GGUF under models/ (or keep it anywhere)
+#    recipes/qwen4-35b-a3b/16gb-192k.json expects:
+#    models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+
+# 3. Serve it
+python3 scripts/run.py recipes/qwen4-35b-a3b/16gb-192k.json \
+  --model /data/models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+
+# Not sure? Print the command without starting anything.
+python3 scripts/run.py recipes/qwen4-35b-a3b/16gb-192k.json --dry-run
 ```
 
-Add `--mmproj projector.gguf --no-mmproj-offload` only if the model has vision.
+If `llama-server` is not on `PATH`, add `--server /path/to/llama-server`. The runner
+only overrides the model, server, host, port and context; everything else comes from the
+recipe so the measured placement stays intact.
 
-Requires a recent llama.cpp build. These measurements use **b12478**; `--load-mode`,
-`--spec-type draft-mtp` and `-ot` need a build from that era.
+Requirements: a recent llama.cpp build (the Qwen4 recipe was measured with
+`llama-b12977-cuda`), Python 3.9+, `nvidia-smi` for the VRAM checks, and Linux for the
+`/proc` memory sampling in the benchmark. The server itself can use any llama.cpp
+backend; the launch command is portable.
 
-## Why it fits
+## What is in a recipe
 
-The GGUF is 21,686 MiB. Three properties of the architecture make a 6 GB budget possible:
+```jsonc
+{
+  "name": "qwen4-35b-a3b-16gb-192k",
+  "title": "Qwen4-35B-A3B at 192K on a 16 GB GPU",
+  "model": "models/qwen4-35b-a3b/....gguf",
+  "model_info": { "quant": "UD-IQ4_XS", "size_gib": 29.8, "native_context": 1048576 },
+  "hardware": { "gpu": "RTX 5060 Ti 16 GB", "vram_mib": 16311, "ram_gib": 32 },
+  "context": 196608,
+  "args": ["--gpu-layers", "99", "--n-cpu-moe", "26", "..."],
+  "min_free_mib": 500,
+  "max_proc_mib": 15000,
+  "results": { "peak_proc_mib": 14224, "decode": { "code_tok_s": 59.2 } }
+}
+```
 
-1. **Hybrid attention.** Only 11 of the 41 blocks are full attention; the other 30 are
-   linear-attention/SSM. At 128K the q8_0 KV cache is **1,496 MiB**, not the 12+ GiB a 41-layer
-   full-attention model would need.
-2. **Sparse MoE.** 256 experts, top-8. Each token reads roughly 3% of the expert weights, so
-   40 of the 41 expert layers can live in host RAM and cost about 1 GiB of reads per verify step.
-3. **Built-in MTP.** The model has an MTP head (`nextn_predict_layers=1`). Draft depth 1 yields
-   about 1.9 tokens per verify step; depth 2 does not pay for itself because the union of experts
-   grows almost linearly with the number of rows.
+- `model` is relative to the repository root, so recipes stay portable. `--model`
+  overrides it.
+- `args` is the exact `llama-server` argument list. It must not repeat `-m`, `--port`,
+  `--host`, `--alias` or `--ctx-size`; the runner adds those.
+- `min_free_mib` and `max_proc_mib` are guard rails for the benchmark and autofit tools.
+  They are not enforced by llama.cpp.
+- `results` is what the configuration actually measured. `null` means "not benchmarked
+  yet", not "fast".
 
-The placement that fits:
+## Adding a recipe
 
-| Item | MiB |
-|---|---:|
-| GPU model buffer (dense + head + shared experts + MTP layer) | 2,410 |
-| KV q8_0 @ 128K | 1,496 |
-| Compute buffers, recurrent state, CUDA context, draft context | ~1,656 |
-| **Peak** | **5,562** |
+1. Copy the template and name it for the model and target:
 
-`-ot token_embd=CPU` moves the token embedding (515 MiB) to the CPU. It is a one-row lookup per
-token, so the cost is negligible, and it buys enough headroom to keep the last expert layer on GPU.
+   ```bash
+   cp recipes/_template.json recipes/my-model/12gb-64k.json
+   ```
 
-## Tuning knobs
+2. Fill in `model`, `model_info`, `hardware`, `context` and `args`. Start from an
+   existing recipe with a similar architecture; the placement rules are in
+   [docs/ADDING-A-RECIPE.md](docs/ADDING-A-RECIPE.md).
 
-| Flag | Meaning | How to adapt |
-|---|---|---|
-| `--n-cpu-moe 40` | expert layers kept on CPU | total blocks − 1 keeps the MTP block on GPU; lower it until the card rejects the load |
-| `-ot token_embd=CPU` | embedding on CPU | keep; frees ~0.5 GiB on most models |
-| `--spec-type draft-mtp` | use the MTP head | only if the GGUF has one |
-| `--spec-draft-n-max 1` | draft depth | 1 when experts are on CPU; 2–4 when they are on GPU |
-| `--ctx-size 131072` | context length | KV scales linearly with it |
-| `--cache-type-k/v q8_0` | KV quantization | q8_0 is the sweet spot; f16 if VRAM allows |
-| `--load-mode none` | read weights into RAM | `mmap` avoids a second copy but was 8% slower in prefill here |
-| `--threads 4` | CPU expert threads | physical cores − 2, leaving room for the main thread |
+3. Check the JSON:
 
-`n-cpu-moe 39` was faster (48 tok/s) but used 6,048 MiB and left less than 500 MiB of headroom;
-`n-cpu-moe 41` used 5,220 MiB but lost 10–17% of throughput. `40` is the best fit under a hard
-6 GB budget with 500 MiB of headroom.
+   ```bash
+   python3 scripts/validate.py
+   ```
 
-## Reproduce
+4. Measure it and paste the numbers into `results`:
+
+   ```bash
+   python3 bench/bench.py --config recipes/my-model/12gb-64k.json --full
+   python3 bench/gate.py  --config recipes/my-model/12gb-64k.json --coding
+   ```
+
+5. Update the table at the top with `python3 scripts/list.py`.
+
+If the card is too small, `scripts/autofit.py` tries successively safer
+`--n-cpu-moe` values and reports the fastest one that loads under the recipe's budget:
 
 ```bash
-python3 bench/bench.py --config configs/example.json --full
-python3 bench/gate.py --config configs/example.json   # long-context needles + coding tasks
+python3 scripts/autofit.py recipes/my-model/12gb-64k.json --candidates 20,21,22
 ```
 
-`bench.py` starts its own server on a private port, measures prefill at 2K/8K/32K, decode on six
-code and three prose prompts at greedy and profile sampling, decode at 32K, an optional full
-context fill, and tracks peak process VRAM, RSS and swap. `--max-proc` aborts a variant that does
-not fit.
+## Repository layout
 
-Edit `configs/example.json` to point at your `llama-server` binary and GGUF, then adjust `args`.
+```
+recipes/
+  _template.json              # copy this for a new configuration
+  qwen3.5-35b-a3b/            # one folder per model
+    6gb-128k.json
+    README.md
+    RESULTS.md                # detailed variants and method
+  qwen4-35b-a3b/
+    16gb-192k.json
+    README.md
+scripts/
+  run.py                      # serve a recipe
+  autofit.py                  # find a fitting --n-cpu-moe
+  validate.py                 # check every recipe
+  list.py                     # print the index table
+bench/
+  bench.py                    # throughput and VRAM benchmark
+  gate.py                     # long-context needles + coding tests
+  tasks.py                    # coding suite
+docs/
+  ADDING-A-RECIPE.md          # field reference and tuning guide
+```
 
-## Caveats
+## The benchmark
 
-- These numbers are from one machine and one model. Different RAM bandwidth, PCIe width or CPU
-  will move the decode/prefill numbers; the VRAM budget is the portable part.
-- The quality gate (needle retrieval at 65K/127K plus a coding suite) was interrupted in the
-  original run. The 131K fill was verified end-to-end, but retrieval accuracy at full context was
-  not certified. Run `bench/gate.py` before relying on 128K for critical work.
-- Moving experts between CPU and GPU changes numerics slightly (different GEMM paths), so greedy
-  output is not bit-identical to an all-GPU run.
+`bench/bench.py` starts its own server on the recipe's port, measures prefill at
+2K/8K/32K, decode on six coding and three prose prompts at greedy and profile sampling,
+decode at 32K, an optional full-context fill, and tracks peak process VRAM, RSS and swap.
+`--max-proc` aborts a variant that does not fit. Every run is written to `runs/` and
+appended to `ledger.jsonl` (both gitignored).
+
+`bench/gate.py` checks long-context retrieval with three random codes hidden at 50% and
+97% of the configured context, then optionally runs ten small Python tasks in a sandbox.
+Generated code is untrusted; use a container if `bwrap` is not enough.
+
+## Design rules
+
+- **One recipe, one target.** A model plus a VRAM/RAM target plus a context size. If the
+  hardware changes enough to need a different `--n-cpu-moe`, it is a new recipe.
+- **Measured or empty.** Do not fill `results` from a model card or a guess. Leave it
+  `null` until the benchmark has run.
+- **Placement in the JSON.** Every flag that changes what runs where belongs in `args`.
+  A thin `run.py` should be enough to reproduce the recipe.
+- **Budget first.** The recipe states the VRAM ceiling before it states the speed.
+  A fast config that leaves 100 MiB free is not a recipe for a desktop.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT for the code and documentation. Model weights are not included; each model keeps its
+own license (the Qwen recipes target Apache-2.0 models). See [LICENSE](LICENSE).
+
+This repository started as `llama-moe-6gb`, a single 35B-A3B-at-6-GB recipe. That recipe
+is preserved as [`qwen3.5-35b-a3b/6gb-128k.json`](recipes/qwen3.5-35b-a3b/6gb-128k.json);
+the layout now scales to any model and hardware target.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Quality gate for one benchmark config.
 
-    python3 bench/gate.py --config configs/example.json [--min-free 550]
+    python3 bench/gate.py --config recipes/qwen4-35b-a3b/16gb-192k.json [--min-free 400]
 
 1. Long-context retrieval: three random codes hidden in a document at ~50% and ~97% of the
    configured context; all three must be read back exactly.
@@ -91,11 +91,20 @@ def needle(conf, port, target):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--config", required=True)
+    p.add_argument("--config", required=True, help="recipe JSON")
+    p.add_argument("--model", help="override the model path")
+    p.add_argument("--server", help="override the llama-server binary")
+    p.add_argument("--port", type=int, help="override the recipe port")
     p.add_argument("--min-free", type=int, default=None)
     p.add_argument("--coding", action="store_true", help="run the coding suite (slower)")
     o = p.parse_args()
     conf = bench.load_config(o.config)
+    if o.model:
+        conf["model"] = o.model
+    if o.server:
+        conf["server"] = o.server
+    if o.port:
+        conf["port"] = o.port
     port = conf["port"]
     min_free = o.min_free or conf.get("min_free_mib", 550)
 

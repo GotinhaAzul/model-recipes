@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "name": "qwen4-35b-a3b-16gb-192k",
+  "title": "Qwen4-35B-A3B at 192K on a 16 GB GPU",
+  "model": "models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+  "model_info": {
+    "family": "Qwen4-35B-A3B",
+    "quant": "UD-IQ4_XS",
+    "size_gib": 29.8,
+    "native_context": 1048576,
+    "license": "Apache-2.0",
+    "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF",
+    "architecture": "41 blocks (40 + 1 MTP), 256 routed experts top-8, 30 Gated DeltaNet blocks, 10 Qwen Sparse Attention blocks, 20.5B-parameter n-gram table at layer 2"
+  },
+  "hardware": {
+    "gpu": "RTX 5060 Ti 16 GB",
+    "vram_mib": 16311,
+    "ram_gib": 32,
+    "cpu": "Ryzen 5 5500",
+    "notes": "PCIe 3.0 x8, 2x16 GB DDR4-3200, NVMe"
+  },
+  "server": "llama-server",
+  "port": 18100,
+  "context": 196608,
+  "system": "You are an expert assistant for long-context analysis, reasoning, tool use and coding. Follow the user's requirements and project conventions. Match your effort to the task's complexity. Write correct, maintainable code and explain material tradeoffs concisely. Never claim tests or tool use that did not happen.",
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20,
+  "min_free_mib": 500,
+  "max_proc_mib": 15000,
+  "args": [
+    "--gpu-layers", "99",
+    "--n-cpu-moe", "26",
+    "-ot", "per_layer_token_embd=CPU",
+    "--spec-type", "draft-mtp",
+    "--spec-draft-n-max", "2",
+    "--spec-draft-n-ubatch", "64",
+    "--cache-type-k", "q8_0",
+    "--cache-type-v", "q8_0",
+    "--threads", "4",
+    "--threads-batch", "8",
+    "--batch-size", "2048",
+    "--ubatch-size", "2048",
+    "--flash-attn", "on",
+    "--parallel", "1",
+    "--fit", "off",
+    "--load-mode", "mmap",
+    "--cache-ram", "2048",
+    "--ctx-checkpoints", "4",
+    "--prio", "-1",
+    "--poll", "0",
+    "--poll-batch", "0",
+    "--jinja",
+    "--no-context-shift",
+    "--reasoning-format", "deepseek",
+    "--reasoning", "on"
+  ],
+  "results": {
+    "tested_on": "2026-12-04",
+    "load_s": 20.1,
+    "peak_proc_mib": 14224,
+    "min_free_mib": 1296,
+    "peak_rss_gib": 22.6,
+    "peak_swap_mib": 0,
+    "decode": {
+      "code_tok_s": 59.2,
+      "prose_tok_s": 48.6,
+      "sampled_tok_s": 55.6,
+      "at_32k_tok_s": 50.7,
+      "at_full_tok_s": 36.9
+    },
+    "prefill": {
+      "2k_tok_s": 1074,
+      "8k_tok_s": 1227,
+      "32k_tok_s": 1197,
+      "full_tok_s": 1100
+    },
+    "quality": {
+      "needles": "pass at 98K and 190K",
+      "coding": "not run"
+    }
+  },
+  "notes": [
+    "The 20.5B-parameter n-gram table is the reason the file is ~30 GiB: -ot per_layer_token_embd=CPU keeps it in host RAM and frees roughly 11 GiB of VRAM.",
+    "26 of the 40 expert layers stay in host RAM; the remaining 14 expert layers, attention and the MTP head stay on the GPU.",
+    "MTP depth 2 measured best with this placement: 67.4% mean draft acceptance and 2.39 tokens per verify step.",
+    "mmap is intentional: --load-mode none would need the full 30 GiB resident before the KV cache, leaving too little headroom on a 32 GiB machine. The server warns about overrides with mmap; the warning is expected.",
+    "Measured peak is 14,224 MiB, so the recipe sets a 15,000 MiB process budget with 500 MiB free. That leaves about 776 MiB of headroom under the measured peak.",
+    "At 196K the KV cache and compute buffers fit with the 16 GB card; 1M native context is not practical on 32 GiB of RAM.",
+    "Long-context retrieval passed at 98K and 190K. The 10-task coding gate was not run."
+  ]
+}

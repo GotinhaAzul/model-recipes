@@ -1,4 +1,5 @@
 *.gguf
+models/
 model.gguf
 runs/
 ledger.jsonl
