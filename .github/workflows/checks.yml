@@ -6,10 +6,16 @@ on:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.9", "3.12"]
+        include:
+          # 3.9 has no setup-python build for ubuntu-latest (26.04 yet), so pin it.
+          - os: ubuntu-24.04
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,7 +39,7 @@ jobs:
           done
 
       - name: Doctor reports a usable environment
-        # No llama-server on the runner, so exit 1 is expected; what must not happen is a crash.
+        # No llama-server on the runner, so exit 1 is expected; a crash is not.
         run: python3 scripts/doctor.py || test $? -eq 1
 
   macos:
