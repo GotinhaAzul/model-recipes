@@ -19,8 +19,8 @@ caveats are in each recipe's folder.
 ## Quick start
 
 ```bash
-git clone https://github.com/GotinhaAzul/llama-moe-6gb
-cd llama-moe-6gb
+git clone https://github.com/GotinhaAzul/model-recipes
+cd model-recipes
 
 # 1. See what is available
 python3 scripts/list.py
