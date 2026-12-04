@@ -1,5 +1,6 @@
 *.gguf
-models/
+models/*
+!models/README.md
 model.gguf
 runs/
 ledger.jsonl

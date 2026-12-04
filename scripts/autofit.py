@@ -21,40 +21,23 @@ import time
 import urllib.request
 
 import recipe_lib
+import sysprobe
 
 RUNS = recipe_lib.ROOT / "runs"
 
 
-def gpu_used() -> int:
-    out = subprocess.check_output(
-        ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-        text=True,
-    ).strip().splitlines()[0]
-    return int(out)
+def gpu_used() -> int | None:
+    stats = sysprobe.gpu_stats()
+    return stats[0] if stats else None
 
 
-def gpu_free() -> int:
-    out = subprocess.check_output(
-        ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-        text=True,
-    ).strip().splitlines()[0]
-    return int(out)
+def gpu_free() -> int | None:
+    stats = sysprobe.gpu_stats()
+    return stats[1] if stats else None
 
 
 def proc_gpu(pid: int) -> int | None:
-    try:
-        out = subprocess.check_output(
-            ["nvidia-smi", "--query-compute-apps=pid,used_memory",
-             "--format=csv,noheader,nounits"],
-            text=True,
-        )
-    except subprocess.CalledProcessError:
-        return None
-    for line in out.splitlines():
-        parts = [x.strip() for x in line.split(",")]
-        if len(parts) == 2 and parts[0] == str(pid):
-            return int(parts[1])
-    return None
+    return sysprobe.gpu_proc_mib(pid)
 
 
 def healthy(port: int) -> bool:
@@ -124,12 +107,24 @@ def main() -> int:
             print(f"error: {error}", file=sys.stderr)
         return 1
 
+    server = o.server or conf.get("server", "llama-server")
+    import shutil as _shutil
+    if not (_shutil.which(server) or pathlib.Path(server).is_file()):
+        print(f"error: llama-server not found: {server}; pass --server /path/to/llama-server",
+              file=sys.stderr)
+        return 1
+
     port = o.port or conf.get("port", 18100)
     if port_busy(port):
         print(f"error: port {port} is already serving; pass --port", file=sys.stderr)
         return 1
 
     used = gpu_used()
+    if used is None:
+        print("error: autofit needs NVIDIA memory readings (nvidia-smi); this host "
+              "has none.\nServe the recipe with scripts/run.py and tune --n-cpu-moe "
+              "by watching the server log instead.", file=sys.stderr)
+        return 1
     if used > 800:
         print(f"error: GPU has {used} MiB in use; stop the other model first", file=sys.stderr)
         return 1

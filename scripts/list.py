@@ -20,7 +20,7 @@ def cell(value, digits: int = 1) -> str:
     return recipe_lib.format_number(value, digits)
 
 
-def main() -> int:
+def table() -> str:
     out = [
         "| Recipe | Model | Hardware | Context | Peak VRAM | Decode | Prefill |",
         "|---|---|---|---:|---:|---:|---:|",
@@ -45,7 +45,43 @@ def main() -> int:
             f"| {cell(decode)} tok/s "
             f"| {cell(prefill)} tok/s |"
         )
-    print("\n".join(out))
+    return "\n".join(out)
+
+
+def readme_table() -> str | None:
+    """The recipe table as it currently sits in README.md, if present."""
+    readme = recipe_lib.ROOT / "README.md"
+    if not readme.is_file():
+        return None
+    lines = readme.read_text(encoding="utf-8").splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith("| Recipe |")), None)
+    if start is None:
+        return None
+    block = []
+    for line in lines[start:]:
+        if not line.startswith("|"):
+            break
+        block.append(line.rstrip())
+    return "\n".join(block)
+
+
+def main() -> int:
+    generated = table()
+    if "--check" in sys.argv:
+        current = readme_table()
+        if current is None:
+            print("README.md has no recipe table", file=sys.stderr)
+            return 1
+        if current.strip() != generated.strip():
+            print("README recipe table is stale; run `python3 scripts/list.py` "
+                  "and paste the output", file=sys.stderr)
+            print("--- README ---\n" + current, file=sys.stderr)
+            print("--- generated ---\n" + generated, file=sys.stderr)
+            return 1
+        print("README recipe table matches the recipes")
+        return 0
+
+    print(generated)
     if "--json" in sys.argv:
         data = [recipe_lib.load(p) for p in recipe_lib.all_recipe_paths()]
         print(json.dumps(data, indent=2))

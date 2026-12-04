@@ -21,13 +21,24 @@ with 32 GB of DDR4, using llama.cpp's per-layer MoE placement.
 | Load | 20.1 s from a cold page cache with `mmap` |
 | Host RAM | 22.6 GiB peak RSS, no swap |
 
+## Get the model
+
 ```bash
-python3 scripts/run.py recipes/qwen4-35b-a3b/16gb-192k.json \
-  --model /path/to/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" --local-dir models/qwen4-35b-a3b
 ```
 
-The two GGUF shards must sit next to each other. Pass the first shard; llama.cpp finds
-the rest from the split metadata.
+That fetches the two shards into `models/qwen4-35b-a3b/`, which is where the recipe looks.
+No `hf` CLI: `pip install huggingface_hub`, or download the same two files from the repository
+page. Pass the `-00001-of-00002` shard to llama.cpp; it finds the second through the split
+metadata. Keep both files together.
+
+## Run it
+
+```bash
+python3 scripts/run.py recipes/qwen4-35b-a3b/16gb-192k.json
+```
+
+`--model /path/to/file.gguf` serves the same recipe from anywhere.
 
 ## The launch command
 

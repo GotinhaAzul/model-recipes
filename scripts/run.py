@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import os
 import pathlib
+import shutil
 import sys
 
 import recipe_lib
@@ -58,6 +59,15 @@ def main() -> int:
     if not pathlib.Path(model_path).is_file():
         print(f"model not found: {model_path}", file=sys.stderr)
         print("Place the GGUF there or pass --model /path/to/model.gguf", file=sys.stderr)
+        print("The recipe's model_info.source is the HF repository it comes from.", file=sys.stderr)
+        return 1
+
+    server = argv[0]
+    if not (shutil.which(server) or pathlib.Path(server).is_file()):
+        print(f"llama-server not found: {server}", file=sys.stderr)
+        print("Build it from https://github.com/ggml-org/llama.cpp or pass", file=sys.stderr)
+        print("--server /path/to/llama-server. `python3 scripts/doctor.py` prints what", file=sys.stderr)
+        print("this machine is missing.", file=sys.stderr)
         return 1
 
     print(recipe_lib.command_line(argv), file=sys.stderr, flush=True)

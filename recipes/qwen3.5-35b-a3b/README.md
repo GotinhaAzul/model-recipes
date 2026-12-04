@@ -13,10 +13,23 @@ The original recipe in this repository: a 21.2 GiB Q4_K_XL MoE served inside a h
 | Decode | 43.8 tok/s code, 39.6 tok/s prose, 29.6 tok/s at 131K |
 | Prefill | 676 / 717 / 707 tok/s at 2K / 8K / 32K, 616 tok/s at 130K |
 
+## Get the model
+
 ```bash
-python3 scripts/run.py recipes/qwen3.5-35b-a3b/6gb-128k.json \
-  --model /path/to/Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf
+hf download unsloth/Qwen3.5-35B-A3B-GGUF --include "Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf" \
+  --local-dir models/qwen3.5-35b-a3b
 ```
+
+That puts the 22 GB file where the recipe looks. No `hf` CLI: `pip install huggingface_hub`,
+or download it from the repository page.
+
+## Run it
+
+```bash
+python3 scripts/run.py recipes/qwen3.5-35b-a3b/6gb-128k.json
+```
+
+`--model /path/to/file.gguf` serves the same recipe from anywhere.
 
 ## Why it fits
 

@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import shutil
 import socket
 import statistics
 import subprocess
@@ -26,6 +27,7 @@ LIMIT_C = 75.0
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import recipe_lib  # noqa: E402
+import sysprobe  # noqa: E402
 
 
 def request(port, path, data=None, timeout=1800):
@@ -51,46 +53,20 @@ def server_args(conf):
 
 
 def gpu():
-    out = subprocess.check_output(
-        ["nvidia-smi", "--query-gpu=memory.used,memory.free,temperature.gpu",
-         "--format=csv,noheader,nounits"], text=True).strip().split(", ")
-    return int(out[0]), int(out[1]), float(out[2])
+    """``(used, free, temp)`` or ``None`` on hosts without nvidia-smi."""
+    return sysprobe.gpu_stats()
 
 
 def proc_gpu(pid):
-    try:
-        out = subprocess.check_output(
-            ["nvidia-smi", "--query-compute-apps=pid,used_memory",
-             "--format=csv,noheader,nounits"], text=True)
-    except subprocess.CalledProcessError:
-        return None
-    for line in out.splitlines():
-        parts = [x.strip() for x in line.split(",")]
-        if len(parts) == 2 and parts[0] == str(pid):
-            return int(parts[1])
-    return None
+    return sysprobe.gpu_proc_mib(pid)
 
 
 def proc_mem(pid):
-    rss = swap = 0
-    try:
-        with open(f"/proc/{pid}/status") as f:
-            for line in f:
-                if line.startswith("VmRSS:"):
-                    rss = int(line.split()[1]) // 1024
-                elif line.startswith("VmSwap:"):
-                    swap = int(line.split()[1]) // 1024
-    except OSError:
-        pass
-    return rss, swap
+    return sysprobe.proc_mem(pid)
 
 
 def cpu_temp():
-    try:
-        d = json.loads(subprocess.check_output(["sensors", "-j"], text=True))
-    except Exception:
-        return None
-    return d.get("k10temp-pci-00c3", {}).get("Tctl", {}).get("temp1_input")
+    return sysprobe.cpu_temp()
 
 
 TEMPLATE = {"mode": None}
@@ -182,11 +158,12 @@ def run(conf, full=False, quick=False):
     out = RUNS / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
     res = {"name": name, "config": conf, "cmd": server_args(conf), "time": time.strftime("%F %T")}
 
-    used0, _, _ = gpu()
-    if used0 > 600:
-        raise SystemExit(f"GPU not idle: {used0} MiB used")
+    gpu0 = gpu()
+    if gpu0 and gpu0[0] > 600:
+        raise SystemExit(f"GPU not idle: {gpu0[0]} MiB used")
+    print(f"  {name}: probes — {sysprobe.describe()}", flush=True)
 
-    peak = {"proc": 0, "min_free": 10 ** 9, "rss": 0, "swap": 0, "cpu": 0, "gpu": 0}
+    peak = {"proc": None, "min_free": None, "rss": None, "swap": None, "cpu": None, "gpu": None}
     stop, abort = threading.Event(), []
     log = open(str(out) + ".log", "w")
     proc = subprocess.Popen(server_args(conf), cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
@@ -195,26 +172,31 @@ def run(conf, full=False, quick=False):
         k = 0
         while not stop.is_set():
             try:
-                _, free, gt = gpu()
-                pg = proc_gpu(proc.pid) or 0
+                stats = gpu()
+                free = stats[1] if stats else None
+                gt = stats[2] if stats else None
+                pg = proc_gpu(proc.pid)
                 rss, swap = proc_mem(proc.pid)
-                peak["proc"] = max(peak["proc"], pg)
-                peak["min_free"] = min(peak["min_free"], free)
-                peak["rss"] = max(peak["rss"], rss)
-                peak["swap"] = max(peak["swap"], swap)
-                peak["gpu"] = max(peak["gpu"], gt)
+                for key, value in (("proc", pg), ("min_free", free), ("rss", rss),
+                                   ("swap", swap), ("gpu", gt)):
+                    if value is not None:
+                        current = peak[key]
+                        peak[key] = value if current is None else (
+                            min(current, value) if key == "min_free" else max(current, value))
                 if k % 10 == 0:
-                    ct = cpu_temp() or 0
-                    peak["cpu"] = max(peak["cpu"], ct)
-                    if max(ct, gt) >= LIMIT_C:
+                    ct = cpu_temp()
+                    if ct is not None:
+                        peak["cpu"] = ct if peak["cpu"] is None else max(peak["cpu"], ct)
+                    hottest = max([t for t in (ct, gt) if t is not None], default=0)
+                    if hottest >= LIMIT_C:
                         abort.append(f"thermal {ct}/{gt}")
                         proc.terminate()
                         return
-                if pg and free < min_free:
+                if pg is not None and free is not None and free < min_free:
                     abort.append(f"free VRAM {free} < {min_free}")
                     proc.terminate()
                     return
-                if pg and max_proc and pg > max_proc:
+                if pg is not None and max_proc and pg > max_proc:
                     abort.append(f"process VRAM {pg} > {max_proc}")
                     proc.terminate()
                     return
@@ -333,6 +315,11 @@ def main():
         conf["max_proc_mib"] = o.max_proc
     if o.min_free is not None:
         conf["min_free_mib"] = o.min_free
+    server = conf.get("server", "llama-server")
+    if not (shutil.which(server) or pathlib.Path(server).is_file()):
+        raise SystemExit(f"llama-server not found: {server}\n"
+                         "Build it or pass --server /path/to/llama-server "
+                         "(see `python3 scripts/doctor.py`).")
     if socket.socket().connect_ex(("127.0.0.1", conf["port"])) == 0:
         raise SystemExit(f"port {conf['port']} busy")
     run(conf, full=o.full, quick=o.quick)

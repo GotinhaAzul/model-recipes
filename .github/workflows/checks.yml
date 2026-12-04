@@ -1,0 +1,54 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Compile every script
+        run: python3 -m compileall -q scripts bench
+
+      - name: Validate recipes against the schema
+        run: python3 scripts/validate.py
+
+      - name: README table matches the recipes
+        run: python3 scripts/list.py --check
+
+      - name: Dry-run every recipe
+        run: |
+          for recipe in recipes/*/*.json; do
+            python3 scripts/run.py "$recipe" --dry-run > /dev/null
+            echo "ok $recipe"
+          done
+
+      - name: Doctor reports a usable environment
+        # No llama-server on the runner, so exit 1 is expected; what must not happen is a crash.
+        run: python3 scripts/doctor.py || test $? -eq 1
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Recipes and tooling work without Linux probes
+        run: |
+          python3 scripts/validate.py
+          python3 scripts/list.py --check
+          python3 scripts/doctor.py || test $? -eq 1
+          for recipe in recipes/*/*.json; do
+            python3 scripts/run.py "$recipe" --dry-run > /dev/null
+          done
