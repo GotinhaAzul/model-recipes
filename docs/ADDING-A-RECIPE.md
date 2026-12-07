@@ -160,6 +160,9 @@ quality gate, say so instead of inventing a pass.
 1. `python3 scripts/validate.py` — fix all errors; warnings about empty results are
    acceptable only for a draft recipe.
 2. `python3 scripts/list.py` — paste the table into the top-level README.
+   Add a plain-language link under **Start here** and put the download, run
+   instructions, and hardware limits together in a shareable guide. If another
+   recipe already lives in the same model folder, use a dedicated page or anchor.
 3. Add a `README.md` next to the recipe if the model needs an explanation longer than
    the `notes` array: why it fits, the placement table, knobs, caveats.
 4. Commit the recipe and its results together. A recipe without results is a draft.
