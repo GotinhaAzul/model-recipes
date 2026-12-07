@@ -2,7 +2,7 @@
 
 **Community report, not independently reproduced.**
 [Doğukan (@DogukanUrker) shared the original run and command](https://x.com/DogukanUrker/status/2129542368403845427).
-His setup used **12 GB of VRAM**, not 6 GB. It is separate from
+His setup used **12 GB of VRAM**. It is separate from
 [the 16 GB VRAM recipe measured by this repo](README.md).
 
 ## What he reported
